@@ -339,14 +339,6 @@ echo "# anonymous access is denied:"
 curl -s -o /dev/null -w 'GET /api/json -> HTTP %{http_code}\\n' ${JENKINS}/api/json`,
 });
 
-await browserShot("jenkins-ui", {
-  title: "lab8 — Jenkins, configured by the pipeline itself",
-  url: `${JENKINS}/job/${JOB}/`,
-  auth: { username: "admin", password: "admin" },
-  login: true,
-  height: 820,
-});
-
 await shot("build-trigger", {
   title: "lab8 — trigger a build, watch the pod appear",
   note: "a crumb and a session cookie, because CSRF protection is on",
@@ -368,6 +360,14 @@ await shot("build-green", {
 echo
 curl -s -u admin:admin '${JENKINS}/job/${JOB}/lastBuild/consoleText' \\
   | grep -E 'Checkout|Install|Typecheck|Unit tests|Build image|Deploy|Smoke test|Observe|SMOKE|MONITORING|deploying|pushed |Finished' | tail -18`,
+});
+
+await browserShot("jenkins-ui", {
+  title: "lab8 — Jenkins stage view, after the build",
+  url: `${JENKINS}/job/${JOB}/`,
+  auth: { username: "admin", password: "admin" },
+  login: true,
+  height: 900,
 });
 
 await browserShot("jenkins-build-ui", {
