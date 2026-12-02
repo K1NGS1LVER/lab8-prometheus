@@ -68,8 +68,8 @@ for i in $(seq 1 900); do
 done
 echo "build #$1 finished: $3"`;
 
-const WAIT_FIRING = `for i in $(seq 1 150); do
-  N=$(curl -s -G '${PROM}/api/v1/query' --data-urlencode 'query=count(ALERTS{alertstate="firing"})' | jq -r '.data.result[0].value[1] // 0')
+const WAIT_FIRING = `for i in $(seq 1 300); do
+  N=$(curl -s -G '${PROM}/api/v1/query' --data-urlencode 'query=count(ALERTS{alertstate="firing",alertname="BuildbeaconDown"})' | jq -r '.data.result[0].value[1] // 0')
   [ -n "$N" ] && [ "$N" != "0" ] && break
   sleep 2
 done
@@ -406,14 +406,14 @@ await browserShot("grafana-app", {
   title: "lab8 — Grafana, application dashboard",
   url: `${GRAFANA}/d/buildbeacon-app/?orgId=1&kiosk&from=now-30m&to=now&refresh=10s`,
   waitFor: "text=Requests / second",
-  height: 1150,
+  height: 1300,
 });
 
 await browserShot("grafana-cluster", {
   title: "lab8 — Grafana, cluster and container dashboard",
   url: `${GRAFANA}/d/lab8-cluster/?orgId=1&kiosk&from=now-30m&to=now&refresh=10s`,
   waitFor: "text=Node CPU",
-  height: 1000,
+  height: 1250,
 });
 
 await shot("break-the-app", {
@@ -445,7 +445,7 @@ await browserShot("grafana-firing", {
   title: "lab8 — Grafana, the outage in the application view",
   url: `${GRAFANA}/d/buildbeacon-app/?orgId=1&kiosk&from=now-15m&to=now&refresh=10s`,
   waitFor: "text=Firing alerts",
-  height: 1150,
+  height: 1300,
 });
 
 await shot("restore", {
