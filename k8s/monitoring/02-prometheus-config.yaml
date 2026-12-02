@@ -1,0 +1,211 @@
+# Prometheus configuration.
+#
+# Discovery is label-driven, not a list of pod IPs: the application Deployment carries
+# prometheus.io/scrape annotations, and the exporters are found by their pod labels. A pod
+# created by the next pipeline run is scraped without touching this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: lab8
+        monitor: prometheus
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["alertmanager.monitoring.svc.cluster.local:9093"]
+
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+
+      - job_name: alertmanager
+        static_configs:
+          - targets: ["alertmanager.monitoring.svc.cluster.local:9093"]
+
+      # The application. Every pod carrying the annotation is a target; the route is the
+      # pod IP and the annotated port, so a rolling update changes targets automatically.
+      - job_name: buildbeacon
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [lab8]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: (.+);(.+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_container_name]
+            target_label: container
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: app
+
+      # Kubernetes object state: deployment replicas, pod phase, restart counters.
+      - job_name: kube-state-metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [monitoring]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: kube-state-metrics
+          - source_labels: [__meta_kubernetes_pod_ip]
+            action: replace
+            replacement: $1:8080
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+
+      # Host metrics: CPU, memory, filesystem.
+      - job_name: node-exporter
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [monitoring]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: node-exporter
+          - source_labels: [__meta_kubernetes_pod_ip]
+            action: replace
+            replacement: $1:9100
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+
+      # Kubelet and cAdvisor. Direct to the kubelet port, authenticated with the pod's
+      # ServiceAccount token and the ClusterRole above.
+      - job_name: kubelet
+        scheme: https
+        metrics_path: /metrics
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          insecure_skip_verify: true
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+
+      - job_name: cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          insecure_skip_verify: true
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+
+  alerts.yml: |
+    groups:
+      - name: buildbeacon
+        rules:
+          # Fires when no buildbeacon target has been scrapeable for a minute. absent()
+          # matches both "pods gone" and "pods present but not being discovered".
+          - alert: BuildbeaconDown
+            expr: absent(up{job="buildbeacon"} == 1)
+            for: 1m
+            labels:
+              severity: critical
+              service: buildbeacon
+              namespace: lab8
+            annotations:
+              summary: "buildbeacon is not being scraped"
+              description: "No buildbeacon target has reported up=1 for more than a minute. Check the Deployment, the pod annotations and the Service."
+
+          - alert: BuildbeaconHighErrorRate
+            expr: |
+              sum(rate(buildbeacon_requests_total{job="buildbeacon",status=~"5.."}[5m]))
+              /
+              clamp_min(sum(rate(buildbeacon_requests_total{job="buildbeacon"}[5m])), 0.001)
+              > 0.05
+            for: 2m
+            labels:
+              severity: warning
+              service: buildbeacon
+              namespace: lab8
+            annotations:
+              summary: "buildbeacon is returning more than 5% 5xx"
+              description: "{{ $value | humanizePercentage }} of requests over the last five minutes failed with a 5xx status."
+
+          - alert: BuildbeaconHighLatency
+            expr: |
+              histogram_quantile(0.95, sum by (le) (
+                rate(buildbeacon_request_duration_seconds_bucket{job="buildbeacon"}[5m])
+              )) > 0.5
+            for: 2m
+            labels:
+              severity: warning
+              service: buildbeacon
+              namespace: lab8
+            annotations:
+              summary: "buildbeacon p95 latency is above 500ms"
+              description: "The 95th percentile request duration has been above 500ms for two minutes."
+
+          - alert: BuildbeaconDeploymentUnavailable
+            expr: kube_deployment_status_replicas_available{namespace="lab8",deployment="buildbeacon"} < 1
+            for: 1m
+            labels:
+              severity: critical
+              service: buildbeacon
+              namespace: lab8
+            annotations:
+              summary: "buildbeacon has no available replicas"
+              description: "The Deployment reports {{ $value }} available replicas. The last rollout may have failed or the Deployment was scaled to zero."
+
+          - alert: BuildbeaconPodRestarting
+            expr: increase(kube_pod_container_status_restarts_total{namespace="lab8",container="app"}[15m]) > 0
+            for: 5m
+            labels:
+              severity: warning
+              service: buildbeacon
+              namespace: lab8
+            annotations:
+              summary: "buildbeacon pod {{ $labels.pod }} is restarting"
+              description: "The container restarted at least once in the last 15 minutes. Check its logs and liveness probe."
+
+      - name: monitoring
+        rules:
+          - alert: MonitoringTargetDown
+            expr: up{job=~"prometheus|alertmanager|kube-state-metrics|node-exporter|kubelet|cadvisor"} == 0
+            for: 5m
+            labels:
+              severity: warning
+              service: monitoring
+            annotations:
+              summary: "{{ $labels.job }} target {{ $labels.instance }} is down"
+              description: "Prometheus has failed to scrape this target for five minutes."

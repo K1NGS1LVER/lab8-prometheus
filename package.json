@@ -1,0 +1,19 @@
+{
+  "name": "buildbeacon",
+  "version": "1.0.0",
+  "description": "Tiny service that reports which CI build deployed it, instrumented for Prometheus",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/server.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit",
+    "capture": "bun automation/capture.mjs"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "playwright": "1.65.1",
+    "typescript": "^5.9.0"
+  }
+}

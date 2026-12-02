@@ -1,0 +1,32 @@
+# The controller needs to create and watch agent pods, read their logs and exec into them
+# to run the jnlp process. It does not need Secrets, ConfigMaps or cluster-wide access, so
+# this is a namespaced Role, not a ClusterRole.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins
+  namespace: cicd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-controller
+  namespace: cicd
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/exec", "events"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-controller
+  namespace: cicd
+subjects:
+  - kind: ServiceAccount
+    name: jenkins
+    namespace: cicd
+roleRef:
+  kind: Role
+  name: jenkins-controller
+  apiGroup: rbac.authorization.k8s.io

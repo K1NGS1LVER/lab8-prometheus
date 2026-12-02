@@ -1,0 +1,98 @@
+# Agent identity. The pod that runs a build gets this ServiceAccount, and this is the whole
+# of its cluster authority: read and update Deployments in lab8, read the pods and events
+# needed to explain a failed rollout, and port-forward to the monitoring stack to verify that
+# the new build is actually being scraped.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-agent
+  namespace: cicd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab8-deployer
+  namespace: lab8
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "endpoints", "events"]
+    verbs: ["get", "list", "watch"]
+  # The smoke test reaches the Service through port-forward, which is a pod subresource.
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab8-deployer
+  namespace: lab8
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-agent
+    namespace: cicd
+roleRef:
+  kind: Role
+  name: lab8-deployer
+  apiGroup: rbac.authorization.k8s.io
+---
+# Applying a Deployment for the first time is a bootstrap concern, so creation is granted
+# separately for the two object kinds the pipeline owns.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab8-bootstrap
+  namespace: lab8
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["create", "get", "list", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab8-bootstrap
+  namespace: lab8
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-agent
+    namespace: cicd
+roleRef:
+  kind: Role
+  name: lab8-bootstrap
+  apiGroup: rbac.authorization.k8s.io
+---
+# Read-only access to the monitoring stack plus the ability to open a port-forward. The
+# pipeline uses this to ask Prometheus whether it is scraping the build it just deployed.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab8-observability
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab8-observability
+  namespace: monitoring
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-agent
+    namespace: cicd
+roleRef:
+  kind: Role
+  name: lab8-observability
+  apiGroup: rbac.authorization.k8s.io

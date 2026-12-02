@@ -1,0 +1,38 @@
+# kind cluster for lab8.
+#
+# Same shape as lab7, with the three monitoring NodePorts added: Prometheus 30090,
+# Grafana 30092 and Alertmanager 30093.
+#
+# The containerd patch is the part that matters. Images are pushed to a registry that runs
+# beside the kind nodes on the Docker network, over plain HTTP. containerd refuses plain HTTP
+# registries unless told otherwise, and it cannot use cluster DNS, so the mirror is declared
+# at cluster creation time - kind nodes only read this config once.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab8
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080 # Jenkins UI
+        hostPort: 30080
+        protocol: TCP
+      - containerPort: 30081 # buildbeacon
+        hostPort: 30081
+        protocol: TCP
+      - containerPort: 30090 # Prometheus
+        hostPort: 30090
+        protocol: TCP
+      - containerPort: 30092 # Grafana
+        hostPort: 30092
+        protocol: TCP
+      - containerPort: 30093 # Alertmanager
+        hostPort: 30093
+        protocol: TCP
+containerdConfigPatches:
+  - |-
+    # Pulls of kind-registry:5000/... are served over HTTP from the same name.
+    [plugins."io.containerd.grpc.v1.cri".registry.mirrors."kind-registry:5000"]
+      endpoint = ["http://kind-registry:5000"]
+    # Convenience alias so a developer can push with localhost:5001 from the host.
+    [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:5001"]
+      endpoint = ["http://kind-registry:5000"]

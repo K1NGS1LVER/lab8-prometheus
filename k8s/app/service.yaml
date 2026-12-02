@@ -1,0 +1,19 @@
+---
+# Split from the Deployment because the pipeline applies them separately: the Deployment is
+# rendered with the digest it just pushed, the Service is applied as-is every time.
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildbeacon
+  namespace: lab8
+  labels:
+    app.kubernetes.io/name: buildbeacon
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: buildbeacon
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30081

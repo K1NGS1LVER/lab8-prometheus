@@ -1,0 +1,8 @@
+node_modules
+.jenkins
+screenshots
+output
+report
+.build-*
+reports
+.DS_Store

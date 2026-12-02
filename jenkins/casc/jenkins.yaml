@@ -1,0 +1,65 @@
+# Jenkins configuration as code.
+#
+# Everything a click-ops install would put in the UI lives here: the admin user, the
+# Kubernetes cloud, and the pipeline job that points at the repo. The pod template is
+# deliberately NOT here - it lives in the Jenkinsfile, which is where the plugin docs say
+# templates belong, so the build environment is versioned with the code it builds.
+jenkins:
+  systemMessage: "Lab 8 - buildbeacon. Every build runs on a throwaway Kubernetes pod."
+  # The controller only serves the UI and schedules work; it never builds.
+  numExecutors: 0
+  mode: NORMAL
+  scmCheckoutRetryCount: 3
+
+  # Lab credentials. A real controller uses OIDC/LDAP or a credentials-backed realm.
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "admin"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+  clouds:
+    - kubernetes:
+        name: "kubernetes"
+        serverUrl: "https://kubernetes.default.svc"
+        # No credentialsId: the plugin uses the controller pod's own service account.
+        # That is why the controller Role does not need secrets at all.
+        namespace: "cicd"
+        # Agents come back over the Service, never over the NodePort.
+        jenkinsUrl: "http://jenkins.cicd.svc.cluster.local:8080"
+        jenkinsTunnel: "jenkins.cicd.svc.cluster.local:50000"
+        containerCapStr: "4"
+        connectTimeout: 10
+        readTimeout: 15
+        templates: []
+
+unclassified:
+  location:
+    url: "http://localhost:30080/"
+
+jobs:
+  - script: |
+      pipelineJob('lab8-pipeline') {
+        description('buildbeacon: typecheck, test, build image with BuildKit rootless, push to the local registry, deploy by digest to kind, smoke test, then verify Prometheus is scraping the build that just shipped.')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('https://github.com/K1NGS1LVER/lab8-prometheus.git')
+                }
+                branch('*/main')
+                extensions {
+                  cleanBeforeCheckout()
+                }
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

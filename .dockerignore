@@ -1,0 +1,9 @@
+node_modules
+screenshots
+output
+report
+automation
+kind
+.jenkins
+.git
+*.md
