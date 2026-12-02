@@ -6,10 +6,16 @@
 # The point is not "Prometheus is up". It is "Prometheus is scraping THIS build". A deploy
 # that rolled out new pods but left them undiscovered is exactly the failure the dashboards
 # would hide, because an empty graph looks like a quiet service.
+#
+# On a cold cluster the new pods are not scraped the instant the rollout returns: the first
+# scrape is up to one interval away, and discovery may be a beat behind that. So the target
+# assertions poll for a bounded window. A genuinely undiscovered target still fails, just
+# after the window instead of in the same second.
 set -eu
 
 prom="${1:?usage: check-monitoring.sh <prometheus-base-url> [expected-build-number]}"
 expected="${2:-}"
+window="${3:-120}"
 
 fail() {
   echo "MONITORING FAILED: $*" >&2
@@ -26,14 +32,23 @@ value_of() {
 
 echo "-> $prom/api/v1/query?query=up{job=\"buildbeacon\"}"
 
-targets=$(query 'sum(up{job="buildbeacon"})')
-up=$(value_of "$targets")
-[ -n "$up" ] || fail "Prometheus returned no buildbeacon target"
-[ "$up" -ge 1 ] 2>/dev/null || fail "no buildbeacon target is up (sum=$up)"
+deadline=$(( $(date +%s) + window ))
+up=""
+build=""
+while [ "$(date +%s)" -lt "$deadline" ]; do
+  up=$(value_of "$(query 'sum(up{job="buildbeacon"})')")
+  build=$(value_of "$(query 'max(buildbeacon_build_number{job="buildbeacon"})')")
+  if [ -n "$up" ] && [ "$up" -ge 1 ] && [ -n "$build" ] && [ "$build" -gt 0 ]; then
+    break
+  fi
+  sleep 5
+done
+
+[ -n "$up" ] || fail "Prometheus returned no buildbeacon target after ${window}s"
+[ "$up" -ge 1 ] 2>/dev/null || fail "no buildbeacon target is up after ${window}s (sum=$up)"
 
 echo "-> build number scraped from the running pods"
-build=$(value_of "$(query 'max(buildbeacon_build_number{job="buildbeacon"})')")
-[ -n "$build" ] || fail "Prometheus has no buildbeacon_build_number series"
+[ -n "$build" ] || fail "Prometheus has no buildbeacon_build_number series after ${window}s"
 [ "$build" -gt 0 ] 2>/dev/null || fail "scraped build number is $build, expected a CI build"
 
 if [ -n "$expected" ]; then

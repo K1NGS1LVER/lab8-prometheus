@@ -66,7 +66,8 @@ for i in $(seq 1 900); do
   set -- \${=STATE}
   [ "$1" -gt "$PRE" ] && [ "$2" = "false" ] && [ "$3" != "null" ] && break
 done
-echo "build #$1 finished: $3"`;
+echo "build #$1 finished: $3"
+[ "$3" = "SUCCESS" ] || { echo "expected SUCCESS, got $3" >&2; exit 1; }`;
 
 const WAIT_FIRING = `for i in $(seq 1 300); do
   N=$(curl -s -G '${PROM}/api/v1/query' --data-urlencode 'query=count(ALERTS{alertstate="firing",alertname="BuildbeaconDown"})' | jq -r '.data.result[0].value[1] // 0')
@@ -178,15 +179,28 @@ async function shot(id, options) {
   return await record(id, { ...options, out, code, ms });
 }
 
-async function browserShot(id, { title, url, waitFor, height = 900, fullPage = false, auth }) {
+async function browserShot(id, { title, url, waitFor, height = 900, fullPage = false, auth, login = false }) {
   index++;
   const name = `${String(index).padStart(2, "0")}-${id}.png`;
   const context = await browser.newContext({
     viewport: { width: 1600, height },
     deviceScaleFactor: 2,
-    httpCredentials: auth,
   });
   const page = await context.newPage();
+  // Jenkins authenticates with a form, not HTTP basic auth: httpCredentials would only
+  // render the sign-in page. Log in once, then the session cookie covers the target URL.
+  if (login && auth) {
+    await page.goto(`${JENKINS}/login`, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.fill('input[name="j_username"]', auth.username);
+    await page.fill('input[name="j_password"]', auth.password);
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60000 }),
+      page.click('button[type="submit"], input[type="submit"]'),
+    ]);
+    if (await page.locator('input[name="j_username"]').count()) {
+      throw new Error("Jenkins login failed: still on the sign-in form");
+    }
+  }
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   if (waitFor) await page.waitForSelector(waitFor, { timeout: 90000 }).catch(() => {});
   await page.waitForLoadState("networkidle").catch(() => {});
@@ -329,6 +343,7 @@ await browserShot("jenkins-ui", {
   title: "lab8 — Jenkins, configured by the pipeline itself",
   url: `${JENKINS}/job/${JOB}/`,
   auth: { username: "admin", password: "admin" },
+  login: true,
   height: 820,
 });
 
@@ -359,6 +374,7 @@ await browserShot("jenkins-build-ui", {
   title: "lab8 — the build page, every stage green",
   url: `${JENKINS}/job/${JOB}/lastBuild/`,
   auth: { username: "admin", password: "admin" },
+  login: true,
   height: 900,
   fullPage: true,
 });
