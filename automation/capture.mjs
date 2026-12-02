@@ -81,7 +81,7 @@ const WAIT_RESOLVED = `for i in $(seq 1 150); do
   [ -z "$N" ] || [ "$N" = "0" ] && break
   sleep 2
 done
-echo "firing alerts: ${N:-0}"
+echo "firing alerts: \${N:-0}"
 kubectl -n ${APP} get pods -o wide`;
 
 fs.rmSync(SHOTS, { recursive: true, force: true });
