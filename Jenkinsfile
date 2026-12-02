@@ -272,9 +272,15 @@ spec:
     failure {
       script {
         if (fileExists('.deployed')) {
-          echo 'Smoke test or deploy failed: rolling the Deployment back'
+          echo 'Smoke test or Observe failed: rolling the Deployment back'
           sh '''#!/bin/sh
             set -eu
+            REV=$(kubectl -n "${APP_NS}" get "deployment/${DEPLOYMENT}" \
+              -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}' 2>/dev/null || echo 0)
+            if [ "${REV:-0}" -le 1 ]; then
+              echo "revision ${REV:-1} is the first deploy: nothing to roll back"
+              exit 0
+            fi
             kubectl -n "${APP_NS}" rollout undo "deployment/${DEPLOYMENT}"
             kubectl -n "${APP_NS}" rollout status "deployment/${DEPLOYMENT}" --timeout=180s
             kubectl -n "${APP_NS}" rollout history "deployment/${DEPLOYMENT}"

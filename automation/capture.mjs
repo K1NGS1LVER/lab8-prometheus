@@ -62,8 +62,9 @@ const WAIT = `PRE=$(cat /tmp/lab8-pre 2>/dev/null || echo 0)
 for i in $(seq 1 900); do
   sleep 2
   STATE=$(curl -s -u admin:admin '${JENKINS}/job/${JOB}/api/json?tree=lastBuild%5Bnumber%2Cbuilding%2Cresult%5D' | jq -r '.lastBuild | "\\(.number) \\(.building) \\(.result)"')
+  echo "$STATE" | grep -q '^[0-9]' || continue
   set -- \${=STATE}
-  [ "$1" -gt "$PRE" ] && [ "$2" = "false" ] && break
+  [ "$1" -gt "$PRE" ] && [ "$2" = "false" ] && [ "$3" != "null" ] && break
 done
 echo "build #$1 finished: $3"`;
 
@@ -268,7 +269,8 @@ docker exec lab8-control-plane crictl images | grep lab8`,
 
 await shot("namespaces", {
   title: "lab8 — three namespaces, three jobs",
-  cmd: `kubectl apply -f k8s/01-namespaces.yaml
+  cmd: `set -eu
+kubectl apply -f k8s/01-namespaces.yaml
 kubectl get ns cicd lab8 monitoring --show-labels
 echo
 echo "# the agent can read monitoring but not create anything there:"
@@ -281,7 +283,8 @@ printf '  %-38s %s\\n' 'get secrets -n cicd' "$(kubectl auth can-i get secrets -
 await shot("monitoring-stack", {
   title: "lab8 — the monitoring stack",
   note: "Prometheus, Alertmanager, Grafana, kube-state-metrics and node-exporter, all as manifests",
-  cmd: `kubectl apply -k k8s/monitoring 2>&1 | tail -18
+  cmd: `set -eu
+kubectl apply -k k8s/monitoring 2>&1 | tail -18
 for d in prometheus alertmanager grafana kube-state-metrics; do
   kubectl -n ${MONITORING} rollout status deploy/$d --timeout=300s
 done
@@ -303,7 +306,8 @@ curl -s '${PROM}/api/v1/rules' | jq -r '.data.groups[] | "  group \\(.name): \\(
 
 await shot("jenkins-deploy", {
   title: "lab8 — the controller comes up",
-  cmd: `kubectl apply -f k8s/02-jenkins-rbac.yaml -f k8s/03-agent-rbac.yaml -f k8s/04-jenkins.yaml
+  cmd: `set -eu
+kubectl apply -f k8s/02-jenkins-rbac.yaml -f k8s/03-agent-rbac.yaml -f k8s/04-jenkins.yaml
 kubectl -n ${CICD} rollout status deploy/jenkins --timeout=300s
 kubectl -n ${CICD} get deploy,svc,pvc
 echo
@@ -361,7 +365,8 @@ await browserShot("jenkins-build-ui", {
 
 await shot("app-metrics", {
   title: "lab8 — the app exposes what the dashboards need",
-  cmd: `curl -s ${APP_URL}/api/info | jq
+  cmd: `set -eu
+curl -s ${APP_URL}/api/info | jq
 echo
 curl -s ${APP_URL}/metrics | grep -E '^buildbeacon_(up|build_number|build_info|requests_total|request_duration_seconds_bucket)' | head -12
 echo
@@ -414,7 +419,8 @@ await browserShot("grafana-cluster", {
 await shot("break-the-app", {
   title: "lab8 — make the alert condition real",
   note: "scaling to zero removes every scrape target; this is a genuine outage, not a synthetic alert",
-  cmd: `kubectl -n ${APP} scale deployment/buildbeacon --replicas=0
+  cmd: `set -eu
+kubectl -n ${APP} scale deployment/buildbeacon --replicas=0
 kubectl -n ${APP} rollout status deploy/buildbeacon --timeout=120s
 ${WAIT_FIRING}`,
 });
@@ -444,7 +450,8 @@ await browserShot("grafana-firing", {
 
 await shot("restore", {
   title: "lab8 — restore the Deployment, watch the alert resolve",
-  cmd: `kubectl -n ${APP} scale deployment/buildbeacon --replicas=2
+  cmd: `set -eu
+kubectl -n ${APP} scale deployment/buildbeacon --replicas=2
 kubectl -n ${APP} rollout status deploy/buildbeacon --timeout=180s
 echo
 ${WAIT_RESOLVED}

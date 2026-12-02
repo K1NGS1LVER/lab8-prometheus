@@ -42,14 +42,12 @@ spec:
               containerPort: 9100
               hostPort: 9100
           readinessProbe:
-            httpGet:
-              path: /-/ready
+            tcpSocket:
               port: metrics
             initialDelaySeconds: 3
             periodSeconds: 10
           livenessProbe:
-            httpGet:
-              path: /-/healthy
+            tcpSocket:
               port: metrics
             initialDelaySeconds: 10
             periodSeconds: 20

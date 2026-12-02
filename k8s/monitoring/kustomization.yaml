@@ -7,6 +7,8 @@ kind: Kustomization
 generatorOptions:
   disableNameSuffixHash: true
 
+namespace: monitoring
+
 resources:
   - 01-rbac.yaml
   - 02-prometheus-config.yaml
